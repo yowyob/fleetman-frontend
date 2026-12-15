@@ -1,0 +1,16 @@
+include:
+  - project: 'stsafack/yowyob-deploy-agent'
+    ref: main
+    file: '/ci/modele-service.yml'
+
+variables:
+  SERVICE: fleetman-front
+  DOSSIER_DEV: /home/gi/fleetman-front
+  CONTENEUR: fleetman-frontend
+  SONDE_DEV: https://fleetman-dev.yowyob.com/
+  SERVICE_COMPOSE: fleet-frontend
+  PUBLICATION: "non"
+  # NEXT_PUBLIC_* sont figees dans l'image au moment du build : les poser dans
+  # le .env du serveur n'aurait aucun effet. Valeurs publiques uniquement.
+  BUILD_ARG_NEXT_PUBLIC_API_URL: "https://fleetman-dev.yowyob.com/fleet-api"
+  BUILD_ARG_NEXT_PUBLIC_USE_MOCK: "false"

@@ -1,7 +1,7 @@
 # ==============================================================
 #  FLEETMAN — FRONTEND (Next.js) PRODUCTION sur le serveur yowyob
 # ==============================================================
-#  Le front est servi à la RACINE de fleetman.yowyob.com ; le backend est sous /fleet-api.
+#  Le front est servi à la RACINE de ${DOMAINE} (dev : fleetman-dev.yowyob.com) ; le backend est sous /fleet-api.
 #  NEXT_PUBLIC_API_URL est baké au build (pointe vers le backend en ligne). AUCUNE clé kernel ici.
 # ==============================================================
 services:
@@ -26,7 +26,7 @@ services:
     labels:
       - "traefik.enable=true"
       # Racine du domaine (priorité < /fleet-api=100 pour laisser le backend capter son préfixe).
-      - "traefik.http.routers.fleet-front.rule=Host(`fleetman.yowyob.com`)"
+      - "traefik.http.routers.fleet-front.rule=Host(`${DOMAINE:?}`)"
       - "traefik.http.routers.fleet-front.entrypoints=websecure"
       - "traefik.http.routers.fleet-front.tls=true"
       - "traefik.http.routers.fleet-front.tls.certresolver=letsencrypt"
