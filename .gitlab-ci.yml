@@ -9,7 +9,7 @@ variables:
   CONTENEUR: fleetman-frontend
   SONDE_DEV: https://fleetman-dev.yowyob.com/
   SERVICE_COMPOSE: fleet-frontend
-  PUBLICATION: "non"
+  PUBLICATION: "au-mieux"
   # NEXT_PUBLIC_* sont figees dans l'image au moment du build : les poser dans
   # le .env du serveur n'aurait aucun effet. Valeurs publiques uniquement.
   BUILD_ARG_NEXT_PUBLIC_API_URL: "https://fleetman-dev.yowyob.com/fleet-api"
