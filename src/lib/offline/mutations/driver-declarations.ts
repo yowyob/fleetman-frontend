@@ -2,43 +2,33 @@ import { getCurrentUser } from "@/lib/auth/session";
 import {
   createFuelRechargeOfflineAware,
   createIncidentOfflineAware,
+  type CreateIncidentInput,
   createMaintenanceOfflineAware,
 } from "@/lib/offline/mutations/operations-mutations";
 import { findMyDriverProfileFromCache } from "@/lib/offline/driver-lookup";
 import { executeOfflineMutation } from "@/lib/offline/mutations/helpers";
 import { getEntity, upsertEntity } from "@/lib/offline/repositories/entity-store";
 import type { ApiVehicle } from "@/lib/api/types/manager";
+import { tr } from "@/lib/i18n-messages";
 
 async function resolveDriverContext() {
   const user = getCurrentUser();
   if (!user?.id) {
-    throw new Error("Session chauffeur introuvable.");
+    throw new Error(tr("Session chauffeur introuvable."));
   }
 
   const cachedProfile = await findMyDriverProfileFromCache(user.id);
   const vehicleId = cachedProfile?.assignedVehicleId;
   if (!vehicleId) {
-    throw new Error("Aucun véhicule assigné — impossible d'enregistrer la déclaration.");
+    throw new Error(tr("Aucun véhicule assigné : impossible d'enregistrer la déclaration."));
   }
 
   return { driverId: user.id, vehicleId };
 }
 
-export async function declareIncidentOfflineAware(body: {
-  type: string;
-  description?: string;
-  severity?: string;
-  location?: string;
-}) {
+export async function declareIncidentOfflineAware(body: Omit<CreateIncidentInput, "vehicleId" | "driverId" | "reportedBy">) {
   const { driverId, vehicleId } = await resolveDriverContext();
-  return createIncidentOfflineAware({
-    type: body.type,
-    description: body.description ?? body.location,
-    severity: body.severity ?? "MEDIUM",
-    vehicleId,
-    driverId,
-    reportedBy: driverId,
-  });
+  return createIncidentOfflineAware({ ...body, vehicleId, driverId, reportedBy: driverId });
 }
 
 export async function declareFuelOfflineAware(body: {
@@ -46,28 +36,46 @@ export async function declareFuelOfflineAware(body: {
   amount: number;
   station?: string;
   odometer?: number;
+  latitude?: number;
+  longitude?: number;
+  receipt?: { fileUrl: string; originalName?: string; mimeType?: string };
 }) {
-  const { vehicleId } = await resolveDriverContext();
+  const { driverId, vehicleId } = await resolveDriverContext();
+  // Le serveur attribue le plein au chauffeur connecté ; le relevé, la position et le ticket
+  // accompagnent la déclaration jusqu'au gestionnaire.
   return createFuelRechargeOfflineAware({
     quantity: body.liters,
     price: body.amount,
     vehicleId,
+    driverId,
     stationName: body.station,
+    odometerKm: body.odometer,
+    latitude: body.latitude,
+    longitude: body.longitude,
+    receiptUrl: body.receipt?.fileUrl,
+    receiptName: body.receipt?.originalName,
+    receiptMime: body.receipt?.mimeType,
   });
 }
 
 export async function declareMaintenanceOfflineAware(body: {
+  subject?: string;
   type: string;
   description: string;
   urgent?: boolean;
+  latitude?: number;
+  longitude?: number;
 }) {
   const { driverId, vehicleId } = await resolveDriverContext();
   return createMaintenanceOfflineAware({
-    subject: body.type,
+    subject: body.subject?.trim() || body.type,
     report: body.description,
     vehicleId,
     driverId,
-    locationName: body.urgent ? "URGENT" : undefined,
+    maintenanceType: body.type,
+    urgent: body.urgent,
+    latitude: body.latitude,
+    longitude: body.longitude,
   });
 }
 

@@ -12,6 +12,7 @@ import {
   Truck,
   Car,
   UserCircle,
+  UserPlus,
   Route,
   Calendar,
   CalendarClock,
@@ -29,11 +30,12 @@ import {
   CreditCard,
   History,
   Wallet,
+  MessageSquare,
   ChevronRight,
   ChevronLeft,
   type LucideIcon,
 } from "lucide-react";
-import { getNavForRole, getRoleLabel } from "@/lib/navigation";
+import { getNavForRole } from "@/lib/navigation";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
 import { useLang } from "@/lib/i18n";
 import type { UserRole, NavItem } from "@/lib/types";
@@ -49,6 +51,7 @@ const iconMap: Record<string, LucideIcon> = {
   Truck,
   Car,
   UserCircle,
+  UserPlus,
   Route,
   Calendar,
   CalendarClock,
@@ -67,6 +70,7 @@ const iconMap: Record<string, LucideIcon> = {
   CreditCard,
   History,
   Wallet,
+  MessageSquare,
 };
 
 const SIDEBAR_GRADIENT =
@@ -119,16 +123,16 @@ export function DashboardSidebar({
   if (collapsed) {
     return (
       <aside
-        className="sticky top-0 flex h-screen w-[84px] flex-col items-center py-5 text-white"
+        className="fm-sidebar sticky top-0 flex h-screen w-[84px] flex-col items-center py-5 text-white"
         style={{ background: SIDEBAR_GRADIENT }}
       >
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15 backdrop-blur">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm">
           <Image
-            src="/assets/logo-fleetMan.svg"
+            src="/assets/logo-fleetman.png"
             alt="FleetMan"
-            width={30}
-            height={30}
-            className="h-7 w-7 brightness-0 invert"
+            width={40}
+            height={40}
+            className="h-10 w-10 object-contain"
             priority
           />
         </div>
@@ -137,14 +141,14 @@ export function DashboardSidebar({
           <button
             type="button"
             onClick={onToggle}
-            aria-label="Déployer le menu"
+            aria-label={t("Déployer le menu")}
             className="mt-4 flex h-7 w-7 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
         )}
 
-        <nav className="mt-6 flex flex-1 flex-col items-center gap-2 overflow-y-auto">
+        <nav className="sidebar-scroll mt-6 flex flex-1 flex-col items-center gap-2 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = iconMap[item.icon] ?? LayoutDashboard;
             const active = isItemActive(pathname, item.href);
@@ -157,7 +161,7 @@ export function DashboardSidebar({
                 className={cn(
                   "flex h-11 w-11 items-center justify-center rounded-full transition-all",
                   active
-                    ? "bg-white text-primary shadow-lg"
+                    ? "bg-white text-primary shadow-lg dark:bg-card"
                     : "text-white/75 hover:bg-white/15 hover:text-white"
                 )}
               >
@@ -179,28 +183,27 @@ export function DashboardSidebar({
 
   return (
     <aside
-      className="sticky top-0 flex h-screen w-[260px] flex-col text-white"
+      className="fm-sidebar sticky top-0 flex h-screen w-[260px] flex-col text-white"
       style={{ background: SIDEBAR_GRADIENT }}
     >
       <div className="flex items-center gap-3 px-4 py-5">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 backdrop-blur">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
           <Image
-            src="/assets/logo-fleetMan.svg"
+            src="/assets/logo-fleetman.png"
             alt="FleetMan"
-            width={28}
-            height={28}
-            className="h-7 w-7 brightness-0 invert"
+            width={40}
+            height={40}
+            className="h-9 w-9 object-contain"
           />
         </div>
         <div className="min-w-0 flex-1">
           <p className="font-display text-lg font-bold leading-tight">FleetMan</p>
-          <p className="truncate text-xs text-white/70">{t(getRoleLabel(role))}</p>
         </div>
         {onToggle && (
           <button
             type="button"
             onClick={onToggle}
-            aria-label="Réduire le menu"
+            aria-label={t("Réduire le menu")}
             className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -210,16 +213,19 @@ export function DashboardSidebar({
 
       <FullNav navItems={navItems} pathname={pathname} onNavigate={onNavigate} />
 
-      {role === "FLEET_MANAGER" && planName && (
+      {role === "FLEET_ADMIN" && planName && (
         <div className="mx-4 mb-2 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs">
           <p className="font-semibold text-white">{planName}</p>
           {daysUntilExpiry != null && (
             <p className={cn("text-white/70", inGracePeriod && "text-amber-200")}>
-              {daysUntilExpiry >= 0
-                ? `${daysUntilExpiry} jour${daysUntilExpiry > 1 ? "s" : ""} restant${daysUntilExpiry > 1 ? "s" : ""}`
-                : inGracePeriod
-                  ? `Période de grâce (${Math.abs(daysUntilExpiry)} j)`
-                  : "Abonnement expiré"}
+              {/* 999 = plan sans date de fin (offre gratuite). */}
+              {daysUntilExpiry >= 999
+                ? t("Sans échéance")
+                : daysUntilExpiry >= 0
+                  ? `${daysUntilExpiry} ${t(daysUntilExpiry > 1 ? "jours restants" : "jour restant")}`
+                  : inGracePeriod
+                    ? `${t("Période de grâce")} (${Math.abs(daysUntilExpiry)} j)`
+                    : t("Abonnement expiré")}
             </p>
           )}
         </div>
@@ -231,7 +237,7 @@ export function DashboardSidebar({
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{fullName}</p>
-          <p className="truncate text-xs text-white/60">FleetMan v0.1</p>
+          <p className="truncate text-xs text-white/60">{t("FleetMan v0.1")}</p>
         </div>
       </div>
     </aside>
@@ -249,32 +255,39 @@ function FullNav({
 }) {
   const { t } = useLang();
   return (
-    <nav className="flex-1 space-y-1 overflow-y-auto py-2 pl-3">
-      {navItems.map((item) => {
+    <nav className="sidebar-scroll flex-1 space-y-1 overflow-y-auto py-2 pl-3">
+      {navItems.map((item, index) => {
         const Icon = iconMap[item.icon] ?? LayoutDashboard;
         const active = isItemActive(pathname, item.href);
+        const startsSection = item.section && item.section !== navItems[index - 1]?.section;
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            className={cn(
-              "flex items-center gap-3 rounded-l-full py-2.5 pl-3 pr-4 text-sm font-medium transition-all",
-              active
-                ? "-mr-3 bg-fleet-cream text-primary shadow-sm"
-                : "mr-3 rounded-full text-white/80 hover:bg-white/12 hover:text-white"
+          <div key={item.href}>
+            {startsSection && (
+              <p className="mb-1 mt-4 pl-3 text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                {t(item.section as string)}
+              </p>
             )}
-          >
-            <span
+            <Link
+              href={item.href}
+              onClick={onNavigate}
               className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-full",
-                active ? "bg-primary/10 text-primary" : "text-current"
+                "flex items-center gap-2.5 rounded-l-full py-1.5 pl-3 pr-4 text-sm font-medium transition-all",
+                active
+                  ? "-mr-3 bg-fleet-cream text-primary shadow-sm"
+                  : "mr-3 rounded-full text-white/80 hover:bg-white/12 hover:text-white"
               )}
             >
-              <Icon className="h-5 w-5" />
-            </span>
-            <span className="truncate">{t(item.label)}</span>
-          </Link>
+              <span
+                className={cn(
+                  "flex h-8 w-8 items-center justify-center rounded-full",
+                  active ? "bg-primary/10 text-primary" : "text-current"
+                )}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+              </span>
+              <span className="truncate">{t(item.label)}</span>
+            </Link>
+          </div>
         );
       })}
     </nav>

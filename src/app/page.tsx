@@ -1,28 +1,32 @@
 import { Header } from "@/components/fleetman/Header";
-import { Hero } from "@/components/fleetman/Hero";
-import { ChallengesSolutions } from "@/components/fleetman/ChallengesSolutions";
-import { LandingFeaturesGrid } from "@/components/fleetman/LandingFeaturesGrid";
-import { BenefitsSection } from "@/components/fleetman/BenefitsSection";
-import { HowItWorks } from "@/components/fleetman/HowItWorks";
 import { PricingSection } from "@/components/fleetman/PricingSection";
-import { TestimonialsSection } from "@/components/fleetman/TestimonialsSection";
-import { FaqSection } from "@/components/fleetman/FaqSection";
-import { LandingCTA } from "@/components/fleetman/LandingCTA";
 import { Footer } from "@/components/fleetman/Footer";
+import {
+  FeatureStrip,
+  GettingStarted,
+  LandingClosing,
+  LandingFaq,
+  LandingHero,
+  ModuleGrid,
+  RoleSplit,
+  SolutionShowcase,
+  StatsBand,
+} from "@/components/fleetman/landing/LandingSections";
 
 export default function HomePage() {
   return (
     <main>
       <Header />
-      <Hero />
-      <ChallengesSolutions />
-      <LandingFeaturesGrid />
-      <BenefitsSection />
-      <HowItWorks />
+      <LandingHero />
+      <FeatureStrip />
+      <StatsBand />
+      <SolutionShowcase />
+      <RoleSplit />
+      <ModuleGrid />
+      <GettingStarted />
       <PricingSection />
-      <TestimonialsSection />
-      <FaqSection />
-      <LandingCTA />
+      <LandingFaq />
+      <LandingClosing />
       <Footer />
     </main>
   );

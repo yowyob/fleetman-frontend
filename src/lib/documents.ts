@@ -1,4 +1,5 @@
 import { API_BASE } from "@/lib/api/mock-wrapper";
+import { tr } from "@/lib/i18n-messages";
 
 export const ALLOWED_DOC_MIMES = [
   "application/pdf",
@@ -29,6 +30,8 @@ export const DRIVER_DOC_TYPES = [
   "ID_CARD",
   "OTHER",
 ] as const;
+
+export const MANAGER_DOC_TYPES = ["ID_CARD", "WORK_CONTRACT", "OTHER"] as const;
 
 /** Documents requis lors de l'inscription gestionnaire */
 export const SUBSCRIPTION_DOC_TYPES = [
@@ -139,7 +142,7 @@ export const DRIVER_DOC_FIELD_CONFIG: Record<string, DocFieldConfig> = {
 };
 
 export function getDocFieldConfig(
-  entityKind: "vehicle" | "driver",
+  entityKind: "vehicle" | "driver" | "manager",
   docType: string
 ): DocFieldConfig {
   const map = entityKind === "vehicle" ? VEHICLE_DOC_FIELD_CONFIG : DRIVER_DOC_FIELD_CONFIG;
@@ -148,16 +151,16 @@ export function getDocFieldConfig(
 
 export function validateDocumentFile(file: File, maxBytes = MAX_DOC_SIZE_BYTES): string | null {
   if (file.size > maxBytes) {
-    return `Fichier trop volumineux (max ${Math.round(maxBytes / 1024 / 1024)} Mo).`;
+    return `${tr("Fichier trop volumineux (max")} ${Math.round(maxBytes / 1024 / 1024)} ${tr("Mo).")}`;
   }
   const ext = file.name.includes(".")
     ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
     : "";
   if (!ALLOWED_DOC_EXTENSIONS.includes(ext)) {
-    return "Format non autorisé. Utilisez PDF, JPEG, PNG ou WebP.";
+    return tr("Format non autorisé. Utilisez PDF, JPEG, PNG ou WebP.");
   }
   if (file.type && !ALLOWED_DOC_MIMES.includes(file.type as (typeof ALLOWED_DOC_MIMES)[number])) {
-    return "Type MIME non autorisé.";
+    return tr("Type MIME non autorisé.");
   }
   return null;
 }

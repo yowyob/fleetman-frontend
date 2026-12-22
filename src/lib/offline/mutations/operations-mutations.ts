@@ -5,15 +5,29 @@ import type {
 } from "@/lib/api/types/manager";
 import { executeOfflineMutation } from "@/lib/offline/mutations/helpers";
 import { getEntity, upsertEntity } from "@/lib/offline/repositories/entity-store";
+import { tr } from "@/lib/i18n-messages";
 
 export type CreateIncidentInput = {
   type: string;
   description?: string;
   severity?: string;
-  cost?: number;
+  estimatedCost?: number;
   vehicleId: string;
   driverId?: string;
   reportedBy?: string;
+  /** Date réelle de l'incident, s'il est déclaré après coup. */
+  occurredAt?: string;
+  vehicleDrivable?: boolean;
+  locationLabel?: string;
+  latitude?: number;
+  longitude?: number;
+  injuries?: boolean;
+  injuriesCount?: number;
+  thirdPartyInvolved?: boolean;
+  thirdPartyName?: string;
+  thirdPartyPlate?: string;
+  thirdPartyInsurer?: string;
+  thirdPartyContact?: string;
 };
 
 export type CreateMaintenanceInput = {
@@ -23,6 +37,13 @@ export type CreateMaintenanceInput = {
   vehicleId: string;
   driverId?: string;
   locationName?: string;
+  /** Statut initial (gestionnaire) : PLANNED, IN_PROGRESS ou COMPLETED ; une demande du chauffeur est REQUESTED. */
+  status?: string;
+  maintenanceType?: string;
+  urgent?: boolean;
+  plannedAt?: string;
+  latitude?: number;
+  longitude?: number;
 };
 
 export type CreateFuelRechargeInput = {
@@ -30,12 +51,19 @@ export type CreateFuelRechargeInput = {
   price: number;
   vehicleId: string;
   stationName?: string;
+  driverId?: string;
+  odometerKm?: number;
+  latitude?: number;
+  longitude?: number;
+  receiptUrl?: string;
+  receiptName?: string;
+  receiptMime?: string;
 };
 
 export async function createIncidentOfflineAware(
   body: CreateIncidentInput
 ): Promise<IncidentResponse> {
-  if (!body.vehicleId) throw new Error("Le véhicule est obligatoire.");
+  if (!body.vehicleId) throw new Error(tr("Le véhicule est obligatoire."));
   return executeOfflineMutation({
     method: "POST",
     path: "/api/v1/operations/incidents",
@@ -49,7 +77,7 @@ export async function createIncidentOfflineAware(
       status: "OPEN",
       incidentDateTime: new Date().toISOString(),
       resolvedAt: null,
-      cost: body.cost ?? null,
+      cost: null,
       isCritical: body.severity === "CRITICAL",
       isOpen: true,
       vehicleId: body.vehicleId,
@@ -60,53 +88,11 @@ export async function createIncidentOfflineAware(
   });
 }
 
-export async function updateIncidentStatusOfflineAware(
-  id: string,
-  status: string
-): Promise<IncidentResponse> {
-  const existing = await getEntity<IncidentResponse>("incident", id);
-  return executeOfflineMutation({
-    method: "PATCH",
-    path: `/api/v1/operations/incidents/${id}/status`,
-    body: { status },
-    entityType: "incident",
-    clientEntityId: id,
-    beforeOffline: async () => {
-      if (existing) {
-        await upsertEntity("incident", id, {
-          ...existing,
-          status,
-          isOpen: status === "OPEN",
-          resolvedAt: status === "RESOLVED" ? new Date().toISOString() : null,
-        });
-      }
-    },
-    optimistic: () => ({
-      ...(existing ?? {
-        id,
-        type: "BREAKDOWN",
-        description: "",
-        severity: "MEDIUM",
-        incidentDateTime: new Date().toISOString(),
-        cost: null,
-        isCritical: false,
-        vehicleId: "",
-        vehicleRegistration: null,
-        driverId: null,
-        driverFullName: null,
-      }),
-      status,
-      isOpen: status === "OPEN",
-      resolvedAt: status === "RESOLVED" ? new Date().toISOString() : null,
-    }),
-  });
-}
-
 export async function createMaintenanceOfflineAware(
   body: CreateMaintenanceInput
 ): Promise<MaintenanceResponse> {
   if (!body.vehicleId || !body.subject.trim()) {
-    throw new Error("Véhicule et objet sont obligatoires.");
+    throw new Error(tr("Véhicule et objet sont obligatoires."));
   }
   return executeOfflineMutation({
     method: "POST",
@@ -131,7 +117,7 @@ export async function createFuelRechargeOfflineAware(
   body: CreateFuelRechargeInput
 ): Promise<FuelRechargeResponse> {
   if (!body.vehicleId || body.quantity <= 0 || body.price < 0) {
-    throw new Error("Véhicule, quantité et prix sont obligatoires.");
+    throw new Error(tr("Véhicule, quantité et prix sont obligatoires."));
   }
   return executeOfflineMutation({
     method: "POST",

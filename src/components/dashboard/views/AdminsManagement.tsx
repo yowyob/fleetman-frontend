@@ -29,6 +29,7 @@ import { managerFullName, managerInitials, managerIsActive } from "@/lib/api/map
 import { tryProactiveRefresh } from "@/lib/auth/refresh";
 import { useLang } from "@/lib/i18n";
 import { ApiError } from "@/lib/api/mock-wrapper";
+import { appLocale } from "@/lib/i18n-messages";
 
 const PHONE_REGEX = /^\+?[0-9]{8,15}$/;
 
@@ -92,7 +93,7 @@ export function AdminsManagement() {
       return;
     }
     if (password !== confirm) {
-      setFormError("Les mots de passe ne correspondent pas.");
+      setFormError(t("Les mots de passe ne correspondent pas."));
       return;
     }
     setSubmitting(true);
@@ -113,7 +114,7 @@ export function AdminsManagement() {
       resetForm();
       refetch();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Création impossible.");
+      setFormError(err instanceof ApiError ? err.message : t("Création impossible."));
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +139,7 @@ export function AdminsManagement() {
     <div>
       <PageHeader
         title={t("Administrateurs Système")}
-        description={t("Gérez les comptes FLEET_ADMIN de la plateforme.")}
+        description={t("Gérez les comptes administrateurs de la plateforme.")}
       >
         <Dialog
           open={open}
@@ -153,7 +154,7 @@ export function AdminsManagement() {
               {t("Ajouter un Admin")}
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="sm:max-w-lg">
             <DialogHeader>
               <DialogTitle>{t("Nouvel administrateur")}</DialogTitle>
             </DialogHeader>
@@ -191,7 +192,7 @@ export function AdminsManagement() {
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+237 6XX XX XX XX"
+                  placeholder={t("+237 6XX XX XX XX")}
                 />
               </div>
               <div className="space-y-2">
@@ -278,8 +279,8 @@ export function AdminsManagement() {
                     </td>
                     <td className="hidden px-4 py-4 text-muted-foreground md:table-cell">
                       {admin.lastLoginAt
-                        ? new Date(admin.lastLoginAt).toLocaleDateString("fr-FR")
-                        : "—"}
+                        ? new Date(admin.lastLoginAt).toLocaleDateString(appLocale())
+                        : "-"}
                     </td>
                     <td className="px-4 py-4">
                       <Badge variant={active ? "success" : "muted"}>

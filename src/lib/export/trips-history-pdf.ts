@@ -8,6 +8,7 @@ import {
   tripStatusLabel,
   vehiclePlateById,
 } from "@/lib/api/mappers/manager";
+import { appLocale } from "@/lib/i18n-messages";
 
 const BRAND_COLOR: [number, number, number] = [38, 150, 228];
 
@@ -15,7 +16,7 @@ async function loadLogoDataUrl(): Promise<string | null> {
   try {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    const url = `${window.location.origin}/assets/logo-fleetMan.svg`;
+    const url = `${window.location.origin}/assets/logo-fleetman.png`;
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
       img.onerror = reject;
@@ -65,7 +66,7 @@ export async function exportTripsHistoryPdf(options: TripsPdfExportOptions) {
   doc.setTextColor(100, 116, 139);
   doc.text(`Période : ${periodLabel}`, 14, 34);
   doc.text(
-    `Généré le ${generatedAt.toLocaleDateString("fr-FR")} à ${generatedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`,
+    `Généré le ${generatedAt.toLocaleDateString(appLocale())} à ${generatedAt.toLocaleTimeString(appLocale(), { hour: "2-digit", minute: "2-digit" })}`,
     14,
     40
   );
@@ -81,10 +82,10 @@ export async function exportTripsHistoryPdf(options: TripsPdfExportOptions) {
     return [
       trip.tripCode ?? trip.id,
       formatTripDateTime(trip.startDate, trip.startTime),
-      trip.endDate ? formatTripDateTime(trip.endDate, trip.endTime) : "—",
+      trip.endDate ? formatTripDateTime(trip.endDate, trip.endTime) : "-",
       driver ? driverLabel(driver) : trip.driverId,
-      vehiclePlateById(vehicles, trip.vehicleId) ?? "—",
-      formatTripDistance(trip).replace(" km", "") || "—",
+      vehiclePlateById(vehicles, trip.vehicleId) ?? "-",
+      formatTripDistance(trip).replace(" km", "") || "-",
       tripStatusLabel(trip.status),
     ];
   });
@@ -113,7 +114,7 @@ export async function exportTripsHistoryPdf(options: TripsPdfExportOptions) {
     doc.setFontSize(8);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      `FleetMan — Votre flotte sous contrôle · Page ${i}/${pageCount}`,
+      `FleetMan · Votre flotte sous contrôle · Page ${i}/${pageCount}`,
       pageWidth / 2,
       doc.internal.pageSize.getHeight() - 8,
       { align: "center" }

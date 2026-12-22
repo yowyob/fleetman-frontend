@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useApiQuery } from "@/hooks/use-api-query";
-import { fetchDrivers, fetchFleets } from "@/lib/api/manager";
+import { fetchDrivers, fetchFleets, fetchVehicleTypes } from "@/lib/api/manager";
 import {
   createVehicleOfflineAware,
   deleteVehicleOfflineAware,
@@ -26,29 +26,43 @@ import {
   fleetNameById,
   mapVehicleStatus,
   type UiVehicleStatus,
+  VEHICLE_STATUS_UI,
   vehicleFuelPct,
   vehicleMileage,
 } from "@/lib/api/mappers/manager";
 import { useLang } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
+import { codeLabel } from "@/lib/labels";
+import { useFleetScope } from "@/lib/fleets/scope";
+import { FleetScopeNotice } from "../FleetScopeSwitcher";
 
-const statusConfig: Record<UiVehicleStatus, { label: string; variant: "success" | "warning" | "default" | "destructive" }> = {
-  IN_SERVICE: { label: "En service", variant: "success" },
-  MAINTENANCE: { label: "Maintenance", variant: "warning" },
-  ON_TRIP: { label: "En mission", variant: "default" },
-  OUT_OF_SERVICE: { label: "Hors service", variant: "destructive" },
-};
+const statusConfig = VEHICLE_STATUS_UI;
 
+const FUEL_TYPES = ["DIESEL", "GASOLINE", "HYBRID", "ELECTRIC", "LPG"];
+
+// Aucune valeur pré-remplie : un véhicule « Toyota Hilux 2022 bleu » enregistré par défaut
+// faussait le parc dès qu'on oubliait un champ.
 const emptyForm = {
   fleetId: "",
+  vehicleTypeId: "",
   licensePlate: "",
-  brand: "Toyota",
-  model: "Hilux",
-  manufacturingYear: "2022",
+  brand: "",
+  model: "",
+  manufacturingYear: "",
+  vehicleSerialNumber: "",
   fuelType: "DIESEL",
   transmissionType: "MANUAL",
-  color: "Bleu",
+  color: "",
+  tankCapacity: "",
+  averageFuelConsumption: "",
+  totalSeatNumber: "",
+  initialOdometer: "",
+};
+
+const num = (value: string) => {
+  const n = Number(value.replace(",", "."));
+  return value.trim() === "" || !Number.isFinite(n) ? null : n;
 };
 
 export function VehiclesList() {
@@ -65,13 +79,16 @@ export function VehiclesList() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: vehicles, loading, error, refetch } = useManagerVehicles();
+  const { fleetId: scopeFleet } = useFleetScope();
   const { data: fleets } = useApiQuery(fetchFleets, []);
   const { data: drivers } = useApiQuery(() => fetchDrivers(), []);
+  const { data: vehicleTypes } = useApiQuery(fetchVehicleTypes, []);
+  const typeById = useMemo(() => new Map((vehicleTypes ?? []).map((vt) => [vt.id, vt])), [vehicleTypes]);
 
   const driverByVehicle = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { id: string; label: string }>();
     (drivers ?? []).forEach((d) => {
-      if (d.assignedVehicleId) map.set(d.assignedVehicleId, driverLabel(d));
+      if (d.assignedVehicleId) map.set(d.assignedVehicleId, { id: d.userId, label: driverLabel(d) });
     });
     return map;
   }, [drivers]);
@@ -84,7 +101,9 @@ export function VehiclesList() {
     return (
       (plate.toLowerCase().includes(q) || model.toLowerCase().includes(q)) &&
       (fleet === "all" || v.fleetId === fleet) &&
-      (status === "all" || uiStatus === status)
+      (!scopeFleet || v.fleetId === scopeFleet) &&
+      // Les véhicules retirés du parc restent consultables (historique) mais sont masqués par défaut.
+      (status === "all" ? uiStatus !== "RETIRED" : uiStatus === status)
     );
   });
 
@@ -100,18 +119,55 @@ export function VehiclesList() {
     setFormError(null);
   }
 
-  async function handleCreate() {
-    const payload = {
+  function buildPayload() {
+    return {
       fleetId: form.fleetId,
+      vehicleTypeId: form.vehicleTypeId,
       licensePlate: form.licensePlate.trim().toUpperCase(),
       brand: form.brand.trim(),
       model: form.model.trim(),
-      manufacturingYear: Number(form.manufacturingYear) || 2022,
-      fuelType: form.fuelType,
-      transmissionType: form.transmissionType,
+      manufacturingYear: num(form.manufacturingYear),
+      vehicleSerialNumber: form.vehicleSerialNumber.trim() || null,
+      fuelType: isTrailer ? null : form.fuelType,
+      transmissionType: isTrailer ? null : form.transmissionType,
       color: form.color.trim(),
+      tankCapacity: num(form.tankCapacity),
+      averageFuelConsumption: num(form.averageFuelConsumption),
+      totalSeatNumber: num(form.totalSeatNumber),
+      initialOdometer: num(form.initialOdometer),
     };
-    const validation = validateVehicleCreate(payload);
+  }
+
+  const selectedTypeCode = typeById.get(form.vehicleTypeId)?.code ?? null;
+  const isTrailer = selectedTypeCode === "TRAILER" || selectedTypeCode === "LIGHT_TRAILER";
+
+  /** Contrôle l'étape courante avant de passer à la suivante. */
+  function nextStep() {
+    const payload = buildPayload();
+    const checks: Array<string | null> = [
+      step === 0 && !payload.vehicleTypeId ? t("Le type de véhicule est obligatoire : il détermine la catégorie de permis exigée.") : null,
+      step === 0 && !payload.licensePlate ? t("L'immatriculation est obligatoire.") : null,
+      step === 1 && (!payload.brand || !payload.model) ? t("La marque et le modèle sont obligatoires.") : null,
+    ];
+    const problem = checks.find(Boolean);
+    if (problem) {
+      setFormError(problem);
+      return;
+    }
+    if (step === 2) {
+      const validation = validateVehicleCreate(payload, selectedTypeCode);
+      if (!validation.ok) {
+        setFormError(validation.message);
+        return;
+      }
+    }
+    setFormError(null);
+    setStep(step + 1);
+  }
+
+  async function handleCreate() {
+    const payload = buildPayload();
+    const validation = validateVehicleCreate(payload, selectedTypeCode);
     if (!validation.ok) {
       setFormError(validation.message);
       return;
@@ -119,24 +175,30 @@ export function VehiclesList() {
     setCreating(true);
     setFormError(null);
     try {
-      await createVehicleOfflineAware(payload);
+      await createVehicleOfflineAware(payload, selectedTypeCode);
       setWizardOpen(false);
       resetWizard();
       refetch();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Erreur lors de la création");
+      setFormError(err instanceof Error ? err.message : t("Erreur lors de la création"));
     } finally {
       setCreating(false);
     }
   }
 
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
     setDeletingId(deleteTarget.id);
+    setDeleteError(null);
     try {
       await deleteVehicleOfflineAware(deleteTarget.id);
       setDeleteTarget(null);
       refetch();
+    } catch (err) {
+      // Un véhicule qui a déjà roulé se retire du parc (fiche du véhicule) : le serveur l'explique.
+      setDeleteError(err instanceof Error ? err.message : t("Suppression impossible."));
     } finally {
       setDeletingId(null);
     }
@@ -144,7 +206,7 @@ export function VehiclesList() {
 
   return (
     <div>
-      <PageHeader title="Véhicules" description="Gérez l'ensemble de votre parc automobile.">
+      <PageHeader title={t("Véhicules")} description={t("Gérez l'ensemble de votre parc automobile.")}>
         <Dialog
           open={wizardOpen}
           onOpenChange={(o) => {
@@ -156,9 +218,9 @@ export function VehiclesList() {
           <DialogTrigger asChild>
             <Button><Plus className="h-4 w-4" /> {t("Enregistrer un véhicule")}</Button>
           </DialogTrigger>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>Nouveau véhicule — Étape {step + 1}/4</DialogTitle>
+              <DialogTitle>Nouveau véhicule · Étape {step + 1}/4</DialogTitle>
             </DialogHeader>
             {formError && (
               <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -168,7 +230,7 @@ export function VehiclesList() {
             {step === 0 && (
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label>Flotte</Label>
+                  <Label>{t("Flotte")}</Label>
                   <select
                     className="h-11 w-full rounded-lg border px-3 text-sm"
                     value={form.fleetId}
@@ -180,11 +242,25 @@ export function VehiclesList() {
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Immatriculation</Label>
+                  <Label>{t("Type de véhicule")}</Label>
+                  <select
+                    className="h-11 w-full rounded-lg border px-3 text-sm"
+                    value={form.vehicleTypeId}
+                    onChange={(e) => setForm((f) => ({ ...f, vehicleTypeId: e.target.value }))}
+                  >
+                    <option value="">{t("Choisir un type…")}</option>
+                    {(vehicleTypes ?? []).map((vt) => (
+                      <option key={vt.id} value={vt.id}>{t(vt.label)}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-muted-foreground">{t("Le type détermine la catégorie de permis exigée du chauffeur.")}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>{t("Immatriculation")}</Label>
                   <Input
                     value={form.licensePlate}
                     onChange={(e) => setForm((f) => ({ ...f, licensePlate: e.target.value }))}
-                    placeholder="LT-892-CE"
+                    placeholder={t("LT-892-CE")}
                   />
                 </div>
               </div>
@@ -192,77 +268,119 @@ export function VehiclesList() {
             {step === 1 && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Marque</Label>
-                  <Input value={form.brand} onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))} />
+                  <Label>{t("Marque")}</Label>
+                  <Input value={form.brand} placeholder="Toyota" onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))} />
                 </div>
                 <div className="space-y-2">
-                  <Label>Modèle</Label>
-                  <Input value={form.model} onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))} />
+                  <Label>{t("Modèle")}</Label>
+                  <Input value={form.model} placeholder="Hilux" onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))} />
                 </div>
-                <div className="space-y-2 sm:col-span-2">
-                  <Label>Année</Label>
+                <div className="space-y-2">
+                  <Label>{t("Année")}</Label>
                   <Input
                     type="number"
                     value={form.manufacturingYear}
                     onChange={(e) => setForm((f) => ({ ...f, manufacturingYear: e.target.value }))}
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label>{t("Couleur")}</Label>
+                  <Input value={form.color} onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))} />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>{t("N° de châssis (VIN)")}</Label>
+                  <Input
+                    value={form.vehicleSerialNumber}
+                    onChange={(e) => setForm((f) => ({ ...f, vehicleSerialNumber: e.target.value }))}
+                  />
+                </div>
               </div>
             )}
             {step === 2 && (
               <div className="grid gap-4 sm:grid-cols-2">
+                {!isTrailer && (
+                  <>
+                    <div className="space-y-2">
+                      <Label>{t("Carburant")}</Label>
+                      <select
+                        className="h-11 w-full rounded-lg border px-3 text-sm"
+                        value={form.fuelType}
+                        onChange={(e) => setForm((f) => ({ ...f, fuelType: e.target.value }))}
+                      >
+                        {FUEL_TYPES.map((fuel) => (
+                          <option key={fuel} value={fuel}>{codeLabel(fuel)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>{t("Transmission")}</Label>
+                      <select
+                        className="h-11 w-full rounded-lg border px-3 text-sm"
+                        value={form.transmissionType}
+                        onChange={(e) => setForm((f) => ({ ...f, transmissionType: e.target.value }))}
+                      >
+                        <option value="MANUAL">{t("Manuelle")}</option>
+                        <option value="AUTOMATIC">{t("Automatique")}</option>
+                      </select>
+                    </div>
+                    {form.fuelType !== "ELECTRIC" && (
+                      <div className="space-y-2">
+                        <Label>{t("Réservoir (L)")}</Label>
+                        <Input type="number" min={1} value={form.tankCapacity} onChange={(e) => setForm((f) => ({ ...f, tankCapacity: e.target.value }))} />
+                      </div>
+                    )}
+                    <div className="space-y-2">
+                      <Label>{t("Consommation de référence (L/100 km)")}</Label>
+                      <Input type="number" min={0} step="0.1" value={form.averageFuelConsumption} onChange={(e) => setForm((f) => ({ ...f, averageFuelConsumption: e.target.value }))} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>{t("Places")}</Label>
+                      <Input type="number" min={1} value={form.totalSeatNumber} onChange={(e) => setForm((f) => ({ ...f, totalSeatNumber: e.target.value }))} />
+                    </div>
+                  </>
+                )}
                 <div className="space-y-2">
-                  <Label>Carburant</Label>
-                  <select
-                    className="h-11 w-full rounded-lg border px-3 text-sm"
-                    value={form.fuelType}
-                    onChange={(e) => setForm((f) => ({ ...f, fuelType: e.target.value }))}
-                  >
-                    <option value="DIESEL">Diesel</option>
-                    <option value="PETROL">Essence</option>
-                    <option value="ELECTRIC">Électrique</option>
-                  </select>
+                  <Label>{t("Compteur à l'entrée dans le parc (km)")}</Label>
+                  <Input type="number" min={0} value={form.initialOdometer} onChange={(e) => setForm((f) => ({ ...f, initialOdometer: e.target.value }))} />
                 </div>
-                <div className="space-y-2">
-                  <Label>Transmission</Label>
-                  <select
-                    className="h-11 w-full rounded-lg border px-3 text-sm"
-                    value={form.transmissionType}
-                    onChange={(e) => setForm((f) => ({ ...f, transmissionType: e.target.value }))}
-                  >
-                    <option value="MANUAL">Manuelle</option>
-                    <option value="AUTOMATIC">Automatique</option>
-                  </select>
-                </div>
-                <div className="space-y-2 sm:col-span-2">
-                  <Label>Couleur</Label>
-                  <Input value={form.color} onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))} />
-                </div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">
+                  {t("Le réservoir et la consommation servent au suivi du carburant (niveau, anomalies).")}
+                </p>
               </div>
             )}
             {step === 3 && (
               <dl className="space-y-2 text-sm">
-                <div className="flex justify-between"><dt className="text-muted-foreground">Flotte</dt><dd>{fleetNameById(fleets ?? [], form.fleetId)}</dd></div>
-                <div className="flex justify-between"><dt className="text-muted-foreground">Immatriculation</dt><dd className="font-mono">{form.licensePlate.toUpperCase()}</dd></div>
-                <div className="flex justify-between"><dt className="text-muted-foreground">Véhicule</dt><dd>{form.brand} {form.model} ({form.manufacturingYear})</dd></div>
-                <div className="flex justify-between"><dt className="text-muted-foreground">Motorisation</dt><dd>{form.fuelType} · {form.transmissionType}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">{t("Flotte")}</dt><dd>{fleetNameById(fleets ?? [], form.fleetId)}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">{t("Type")}</dt><dd>{t(typeById.get(form.vehicleTypeId)?.label ?? "-")}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">{t("Immatriculation")}</dt><dd className="font-mono">{form.licensePlate.toUpperCase()}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">{t("Véhicule")}</dt><dd>{form.brand} {form.model}{form.manufacturingYear ? ` (${form.manufacturingYear})` : ""}</dd></div>
+                {!isTrailer && (
+                  <div className="flex justify-between"><dt className="text-muted-foreground">{t("Motorisation")}</dt><dd>{codeLabel(form.fuelType)} · {codeLabel(form.transmissionType, "transmission")}</dd></div>
+                )}
+                {form.tankCapacity && (
+                  <div className="flex justify-between"><dt className="text-muted-foreground">{t("Réservoir (L)")}</dt><dd>{form.tankCapacity} L</dd></div>
+                )}
+                {form.initialOdometer && (
+                  <div className="flex justify-between"><dt className="text-muted-foreground">{t("Compteur")}</dt><dd>{Number(form.initialOdometer).toLocaleString()} km</dd></div>
+                )}
               </dl>
             )}
             <div className="mt-4 flex justify-between">
               <Button type="button" variant="secondary" onClick={() => (step > 0 ? setStep(step - 1) : setWizardOpen(false))}>
-                {step > 0 ? "Précédent" : "Annuler"}
+                {step > 0 ? t("Précédent") : t("Annuler")}
               </Button>
               {step < 3 ? (
-                <Button type="button" onClick={() => setStep(step + 1)}>Suivant</Button>
+                <Button type="button" onClick={nextStep}>{t("Suivant")}</Button>
               ) : (
                 <Button type="button" onClick={handleCreate} disabled={creating}>
-                  {creating ? "Enregistrement…" : "Enregistrer"}
+                  {creating ? t("Enregistrement…") : t("Enregistrer")}
                 </Button>
               )}
             </div>
           </DialogContent>
         </Dialog>
       </PageHeader>
+      <FleetScopeNotice />
 
       <div className="mb-6 flex flex-wrap gap-3">
         <Input placeholder={t("Rechercher...")} className="max-w-xs" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -271,7 +389,7 @@ export function VehiclesList() {
           {(fleets ?? []).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
         <select className="h-11 rounded-lg border px-3 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="all">{t("Tous statuts")}</option>
+          <option value="all">{t("Tous statuts (hors retirés)")}</option>
           {Object.keys(statusConfig).map((s) => <option key={s} value={s}>{t(statusConfig[s as UiVehicleStatus].label)}</option>)}
         </select>
         <Button variant="secondary" size="sm" onClick={resetFilters}>{t("Réinitialiser")}</Button>
@@ -287,7 +405,7 @@ export function VehiclesList() {
                 <th>{t("Type")}</th>
                 <th>{t("Statut")}</th>
                 <th>{t("Chauffeur")}</th>
-                <th>Km</th>
+                <th>{t("Km")}</th>
                 <th className="text-right">{t("Actions")}</th>
               </tr>
             </thead>
@@ -296,7 +414,7 @@ export function VehiclesList() {
                 const uiStatus = mapVehicleStatus(v.status);
                 const mileage = vehicleMileage(v);
                 const fuelPct = vehicleFuelPct(v);
-                const driverName = driverByVehicle.get(v.id);
+                const regularDriver = driverByVehicle.get(v.id);
                 return (
                   <tr key={v.id} className={cn(i % 2 && "bg-muted/20")}>
                     <td className="px-4 py-3">
@@ -307,13 +425,21 @@ export function VehiclesList() {
                       </p>
                     </td>
                     <td className="px-4 py-3">{fleetNameById(fleets ?? [], v.fleetId)}</td>
-                    <td className="px-4 py-3"><Badge variant="outline">{v.fuelType ?? "—"}</Badge></td>
-                    <td className="px-4 py-3"><Badge variant={statusConfig[uiStatus].variant}>{t(statusConfig[uiStatus].label)}</Badge></td>
                     <td className="px-4 py-3">
-                      {driverName ? (
-                        <Link href={`/dashboard/manager/drivers`} className="text-primary hover:underline">{driverName}</Link>
+                      <Badge variant="outline">{v.vehicleTypeId ? t(typeById.get(v.vehicleTypeId)?.label ?? "-") : "-"}</Badge>
+                      {v.fuelType && <p className="mt-1 text-xs text-muted-foreground">{codeLabel(v.fuelType)}</p>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant={statusConfig[uiStatus].variant}>{t(statusConfig[uiStatus].label)}</Badge>
+                      {v.lifecycle?.statusReason && uiStatus === "IMMOBILIZED" && (
+                        <p className="mt-1 max-w-[12rem] truncate text-xs text-muted-foreground" title={v.lifecycle.statusReason}>{v.lifecycle.statusReason}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {regularDriver ? (
+                        <Link href={`/dashboard/manager/drivers/${regularDriver.id}`} className="text-primary hover:underline">{regularDriver.label}</Link>
                       ) : (
-                        <span className="text-xs text-muted-foreground">Aucun</span>
+                        <span className="text-xs text-muted-foreground">{t("Aucun")}</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -349,14 +475,23 @@ export function VehiclesList() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-sm text-muted-foreground">{filtered.length} véhicule(s)</p>
+        <p className="mt-3 text-sm text-muted-foreground">{filtered.length} {t("véhicule(s)")}</p>
       </DataGate>
 
       <ConfirmDialog
         open={!!deleteTarget}
-        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
         title={t("Supprimer le véhicule")}
-        description={deleteTarget ? `Confirmez la suppression du véhicule ${deleteTarget.plate}. Cette action est irréversible.` : ""}
+        description={
+          deleteTarget
+            ? `${deleteError ? `${deleteError} ` : ""}${t("La suppression est réservée à une fiche créée par erreur. Un véhicule vendu, réformé ou volé se retire du parc depuis sa fiche, avec son historique.")} (${deleteTarget.plate})`
+            : ""
+        }
         confirmLabel={t("Supprimer")}
         variant="destructive"
         loading={!!deletingId}

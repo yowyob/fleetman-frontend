@@ -29,12 +29,15 @@ export function useAdminEntityList<T>({
     refetch: refetchNetwork,
   } = useApiQuery(
     () => (shouldFetchNetwork ? fetcher() : Promise.resolve([] as T[])),
-    [offlineReady, offline?.isOnline, ...deps]
+    [offlineReady, offline?.isOnline, offline?.syncVersion, ...deps]
   );
 
-  const data = offlineReady ? cached.data : (networkData ?? []);
-  const loading = offlineReady
-    ? cached.isLoading && cached.data.length === 0
+  // Cache vide alors que le serveur a répondu : afficher la réponse du serveur.
+  const useCache =
+    offlineReady && (cached.data.length > 0 || !offline?.isOnline || !networkData?.length);
+  const data = useCache ? cached.data : (networkData ?? []);
+  const loading = useCache
+    ? cached.data.length === 0 && (cached.isLoading || Boolean(offline?.isOnline && networkLoading))
     : networkLoading;
 
   const refetch = useCallback(async () => {

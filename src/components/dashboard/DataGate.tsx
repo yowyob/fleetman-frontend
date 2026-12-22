@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
+import { useLang } from "@/lib/i18n";
 
 type DataGateProps = {
   loading: boolean;
@@ -15,13 +16,14 @@ export function DataGate({
   error,
   children,
   empty,
-  emptyMessage = "Aucune donnée disponible.",
+  emptyMessage,
 }: DataGateProps) {
+  const { t } = useLang();
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin" />
-        Chargement…
+        {t("Chargement…")}
       </div>
     );
   }
@@ -35,7 +37,7 @@ export function DataGate({
   if (empty) {
     return (
       <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        {emptyMessage}
+        {emptyMessage ?? t("Aucune donnée disponible.")}
       </div>
     );
   }

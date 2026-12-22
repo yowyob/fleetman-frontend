@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import type { ConflictRecord, MutationRecord } from "@/lib/offline/db";
 import { conflictHint } from "@/lib/offline/queue/conflict-store";
 import { ConflictDiffView } from "@/components/offline/ConflictDiffView";
+import { useLang } from "@/lib/i18n";
 
 type ConflictResolverDialogProps = {
   open: boolean;
@@ -33,20 +34,21 @@ export function ConflictResolverDialog({
   onRetry,
   busy = false,
 }: ConflictResolverDialogProps) {
+  const { t } = useLang();
   if (!conflict || !mutation) return null;
 
-  const hint = conflictHint(conflict.errorCode, conflict.errorMessage);
+  const hint = t(conflictHint(conflict.errorCode, conflict.errorMessage));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="h-5 w-5" />
-            Conflit de synchronisation
+            {t("Conflit de synchronisation")}
           </DialogTitle>
           <DialogDescription>
-            Le serveur a rejeté une action en attente. Choisissez comment continuer.
+            {t("Le serveur a rejeté une action en attente. Choisissez comment continuer.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -62,10 +64,10 @@ export function ConflictResolverDialog({
 
           <div className="rounded-lg bg-muted/40 p-3 font-mono text-xs">
             <p>
-              <span className="text-muted-foreground">Méthode :</span> {mutation.method}
+              <span className="text-muted-foreground">{t("Méthode :")}</span> {mutation.method}
             </p>
             <p className="mt-1 break-all">
-              <span className="text-muted-foreground">Endpoint :</span> {mutation.path}
+              <span className="text-muted-foreground">{t("Endpoint :")}</span> {mutation.path}
             </p>
           </div>
 
@@ -75,14 +77,14 @@ export function ConflictResolverDialog({
           />
         </div>
 
-        <DialogFooter className="gap-2 sm:gap-0">
+        <DialogFooter>
           <Button
             type="button"
             variant="ghost"
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
-            Fermer
+            {t("Fermer")}
           </Button>
           <Button
             type="button"
@@ -90,10 +92,10 @@ export function ConflictResolverDialog({
             disabled={busy}
             onClick={() => void onDiscard()}
           >
-            Abandonner (serveur)
+            {t("Abandonner (serveur)")}
           </Button>
           <Button type="button" disabled={busy} onClick={() => void onRetry()}>
-            Réessayer
+            {t("Réessayer")}
           </Button>
         </DialogFooter>
       </DialogContent>

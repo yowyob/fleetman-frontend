@@ -1,6 +1,8 @@
 import type { AssignmentResponse } from "@/lib/api/types/manager";
+import type { ShiftChangeBody } from "@/lib/api/manager";
 import { executeOfflineMutation } from "@/lib/offline/mutations/helpers";
 import { getEntity, upsertEntity } from "@/lib/offline/repositories/entity-store";
+import { tr } from "@/lib/i18n-messages";
 
 export type CreateAssignmentInput = {
   scheduleId?: string;
@@ -9,6 +11,9 @@ export type CreateAssignmentInput = {
   driverId: string;
   startDatetime: string;
   endDatetime: string;
+  notes?: string;
+  workRuleOverride?: string;
+  changeReason?: string;
 };
 
 function buildOptimisticAssignment(
@@ -21,16 +26,13 @@ function buildOptimisticAssignment(
     fleetId: body.fleetId,
     vehicleId: body.vehicleId,
     driverId: body.driverId,
-    missionId: null,
     startDatetime: body.startDatetime,
     endDatetime: body.endDatetime,
-    status: "PLANNED",
-    startLocation: null,
-    endLocation: null,
-    estimatedKm: null,
+    status: "PENDING",
     actualKm: null,
-    notes: null,
+    notes: body.notes ?? null,
     createdAt: new Date().toISOString(),
+    tripCount: 0,
   };
 }
 
@@ -38,7 +40,7 @@ export async function createAssignmentOfflineAware(
   body: CreateAssignmentInput
 ): Promise<AssignmentResponse> {
   if (!body.fleetId || !body.vehicleId || !body.driverId) {
-    throw new Error("Flotte, véhicule et conducteur sont obligatoires.");
+    throw new Error(tr("Flotte, véhicule et conducteur sont obligatoires."));
   }
   return executeOfflineMutation({
     method: "POST",
@@ -52,7 +54,7 @@ export async function createAssignmentOfflineAware(
 
 export async function updateAssignmentOfflineAware(
   id: string,
-  body: { vehicleId?: string; driverId?: string; startDatetime?: string; endDatetime?: string }
+  body: ShiftChangeBody
 ): Promise<AssignmentResponse> {
   const existing = await getEntity<AssignmentResponse>("assignment", id);
   return executeOfflineMutation({
@@ -74,13 +76,9 @@ export async function updateAssignmentOfflineAware(
         fleetId: "",
         vehicleId: body.vehicleId ?? "",
         driverId: body.driverId ?? "",
-        missionId: null,
         startDatetime: body.startDatetime ?? new Date().toISOString(),
         endDatetime: body.endDatetime ?? new Date().toISOString(),
-        status: "PLANNED",
-        startLocation: null,
-        endLocation: null,
-        estimatedKm: null,
+        status: "PENDING",
         actualKm: null,
         notes: null,
         createdAt: new Date().toISOString(),

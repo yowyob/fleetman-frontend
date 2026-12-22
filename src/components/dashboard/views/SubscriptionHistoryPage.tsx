@@ -10,6 +10,7 @@ import { useApiQuery } from "@/hooks/use-api-query";
 import { fetchSubscriptionHistory } from "@/lib/api/admin";
 import { useLang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { appLocale } from "@/lib/i18n-messages";
 
 export function SubscriptionHistoryPage() {
   const { t } = useLang();
@@ -86,12 +87,12 @@ export function SubscriptionHistoryPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{item.email}</td>
-                  <td className="px-4 py-3">{item.companyName ?? "—"}</td>
+                  <td className="px-4 py-3">{item.companyName ?? "-"}</td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(item.requestedAt).toLocaleDateString("fr-FR")}
+                    {new Date(item.requestedAt).toLocaleDateString(appLocale())}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(item.processedAt).toLocaleDateString("fr-FR", {
+                    {new Date(item.processedAt).toLocaleDateString(appLocale(), {
                       day: "2-digit",
                       month: "short",
                       year: "numeric",
@@ -120,7 +121,7 @@ export function SubscriptionHistoryPage() {
                       </span>
                     ) : (
                       <span>
-                        {t("Motif")} : {item.rejectionReason ?? "—"}
+                        {t("Motif")} : {item.rejectionReason ?? "-"}
                         {item.processedBy ? ` · ${t("Par")} ${item.processedBy}` : ""}
                       </span>
                     )}

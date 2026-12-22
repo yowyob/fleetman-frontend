@@ -35,6 +35,7 @@ const GET_PATH_ENTITY: Array<{ prefix: string; entityType: EntityType }> = [
   { prefix: "/api/v1/fleet-managers/me", entityType: "managerProfile" },
   { prefix: "/api/v1/fleet-managers/kpis", entityType: "managerKpi" },
   { prefix: "/api/v1/fleet-managers/me/subscription", entityType: "subscription" },
+  { prefix: "/api/v1/organization/subscription", entityType: "subscription" },
   { prefix: "/api/v1/admin/management/managers", entityType: "fleetManager" },
   { prefix: "/api/v1/admin/management/fleets", entityType: "adminFleet" },
   { prefix: "/api/v1/admin/super/admins", entityType: "platformAdmin" },
@@ -81,8 +82,12 @@ function isMutationMethod(method?: string): boolean {
   return m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE";
 }
 
+/** Sous-chemins qui ne renvoient pas l'entité de leur préfixe (ex. frais d'un trajet) : jamais cachés comme tels. */
+const NON_ENTITY_PATHS: RegExp[] = [/^\/api\/v1\/trips\/[^/]+\/expenses$/];
+
 function resolveEntityTypeForGet(path: string): EntityType | null {
   const normalized = path.split("?")[0];
+  if (NON_ENTITY_PATHS.some((re) => re.test(normalized))) return null;
   const match = GET_PATH_ENTITY.find(
     (entry) =>
       normalized === entry.prefix || normalized.startsWith(`${entry.prefix}/`)
@@ -146,7 +151,17 @@ async function cacheGetResponse(path: string, data: unknown): Promise<void> {
           return id ? { id, payload: item } : null;
         })
         .filter((item): item is { id: string; payload: unknown } => item !== null);
-      if (items.length > 0) {
+      // Page unique qui couvre toute la liste : c'est l'état complet du serveur, on réconcilie
+      // (sinon un élément supprimé côté serveur restait affiché depuis le cache, et toute action
+      // dessus échouait avec « introuvable »).
+      const page = data as { number?: number; last?: boolean; totalElements?: number };
+      const completeList =
+        isExactListRoot(normalized) &&
+        (page.number ?? 0) === 0 &&
+        (page.last === true || (page.totalElements != null && page.totalElements <= items.length));
+      if (completeList) {
+        await replaceEntities(entityType, items);
+      } else if (items.length > 0) {
         await upsertEntities(entityType, items);
       }
       return;
@@ -306,13 +321,18 @@ export async function offlineApiFetch<T>(
   const online = readBrowserOnline();
   // Capturé à l'émission de la requête (pas à sa résolution) pour que l'ordre
   // d'écriture cache suive l'ordre d'appel, pas l'ordre d'arrivée réseau.
-  const cacheEntityType =
-    method === "GET" || isMutationMethod(method) ? resolveEntityTypeForGet(path) : null;
+  // Seuls la liste complète (qui remplace le cache du type) et les mutations entrent dans le
+  // contrôle d'ordre : une lecture d'un sous-chemin (`/trips/live-positions`,
+  // `/assignments/conflicts`) émise juste après la liste la rendait « obsolète » et la liste
+  // n'était jamais mise en cache (écran vide une fois le mode hors ligne prêt).
+  const sequenced =
+    isMutationMethod(method) || (method === "GET" && isExactListRoot(path.split("?")[0]));
+  const cacheEntityType = sequenced ? resolveEntityTypeForGet(path) : null;
   const cacheSeq = beginCacheSequence(cacheEntityType);
 
   if (offlineActive && isMutationMethod(method) && !online) {
     if (!role) {
-      throw new ApiError("Hors ligne — connexion requise pour cette action.", 0);
+      throw new ApiError("Hors ligne : connexion requise pour cette action.", 0);
     }
     let body: unknown;
     if (fetchOptions.body) {
@@ -348,7 +368,7 @@ export async function offlineApiFetch<T>(
       return cached;
     }
     throw new ApiError(
-      "Hors ligne — aucune donnée en cache pour cette ressource. Connectez-vous pour synchroniser.",
+      "Hors ligne : aucune donnée en cache pour cette ressource. Connectez-vous pour synchroniser.",
       0
     );
   }

@@ -16,6 +16,14 @@ import {
 } from "@/lib/offline/repositories/entity-store";
 import { enqueueMutation } from "@/lib/offline/queue/mutation-queue";
 
+/** Résultats provisoires d'actions mises en file (pas encore reçues par le serveur). */
+const queuedResults = new WeakSet<object>();
+
+/** Vrai si l'action a été mise en file hors ligne au lieu d'être envoyée : l'écran doit le dire. */
+export function isQueuedResult(result: unknown): boolean {
+  return typeof result === "object" && result !== null && queuedResults.has(result);
+}
+
 export function resolveOfflineRole(): OfflineRole | null {
   const user = getCurrentUser();
   if (!user?.roles?.length) return null;
@@ -25,6 +33,16 @@ export function resolveOfflineRole(): OfflineRole | null {
 }
 
 type ValidationResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Le navigateur se croit en ligne mais le serveur ne répond pas (Wi-Fi sans Internet, serveur
+ * arrêté) : `fetch` échoue sans réponse HTTP. L'action peut alors partir dans la file avec la
+ * même clé d'idempotence (si la requête était tout de même arrivée, le serveur ne la rejouera pas).
+ */
+export function isNetworkFailure(error: unknown): boolean {
+  if (error instanceof ApiError) return error.status === 0;
+  return error instanceof TypeError;
+}
 
 export type OfflineMutationConfig<TBody, TResult> = {
   method: "POST" | "PUT" | "PATCH" | "DELETE";
@@ -57,35 +75,36 @@ export async function executeOfflineMutation<TBody, TResult>(
   const clientEntityId =
     config.clientEntityId ?? (needsOptimisticId ? newClientEntityId() : undefined);
 
-  if (offlineActive && role && config.beforeOffline) {
-    await config.beforeOffline();
-  }
-
-  if (
-    offlineActive &&
-    role &&
-    config.entityType &&
-    clientEntityId &&
-    config.optimistic
-  ) {
-    const optimistic = config.optimistic(clientEntityId);
-    await upsertEntity(config.entityType, clientEntityId, optimistic, config.entityExtras);
-  }
-
-  if (offlineActive && role && !online) {
+  const queueLocally = async (): Promise<TResult> => {
+    if (config.beforeOffline) {
+      await config.beforeOffline();
+    }
+    if (config.entityType && clientEntityId && config.optimistic) {
+      const optimistic = config.optimistic(clientEntityId);
+      await upsertEntity(config.entityType, clientEntityId, optimistic, config.entityExtras);
+    }
     await enqueueMutation({
-      role,
+      role: role!,
       method: config.method,
       path: config.path,
       body: config.body,
       clientEntityId,
       clientMutationId,
       fileUploadId: config.fileUploadId,
+      createsEntity: needsOptimisticId && !config.clientEntityId,
     });
-    if (config.optimistic && clientEntityId) {
-      return config.optimistic(clientEntityId);
-    }
-    return undefined as TResult;
+    const queued = (
+      config.optimistic && clientEntityId ? config.optimistic(clientEntityId) : { queued: true }
+    ) as TResult;
+    if (typeof queued === "object" && queued !== null) queuedResults.add(queued);
+    return queued;
+  };
+
+  // Hors ligne seulement : la modification locale anticipe une action mise en file. En ligne, le
+  // cache n'est touché qu'après l'accord du serveur ; sinon une action refusée (suppression d'un
+  // véhicule en trajet, doublon…) restait appliquée à l'écran malgré le message d'erreur.
+  if (offlineActive && role && !online) {
+    return queueLocally();
   }
 
   const fetchOptions: OfflineFetchOptions = {
@@ -96,7 +115,19 @@ export async function executeOfflineMutation<TBody, TResult>(
     ...(config.body !== undefined ? { body: JSON.stringify(config.body) } : {}),
   };
 
-  const result = await apiFetch<TResult>(config.path, fetchOptions);
+  let result: TResult;
+  try {
+    result = await apiFetch<TResult>(config.path, fetchOptions);
+  } catch (error) {
+    if (offlineActive && role && isNetworkFailure(error)) {
+      return queueLocally();
+    }
+    throw error;
+  }
+
+  if (offlineActive && role && config.beforeOffline) {
+    await config.beforeOffline();
+  }
 
   if (offlineActive && role && config.entityType && result) {
     const serverId = extractEntityId(result);
@@ -121,11 +152,8 @@ export async function executeOfflineDelete(
   const online = readBrowserOnline();
   const clientMutationId = createClientId();
 
-  if (offlineActive && role) {
-    await deleteEntity(entityType, entityId);
-  }
-
   if (offlineActive && role && !online) {
+    await deleteEntity(entityType, entityId);
     await enqueueMutation({
       role,
       method: "DELETE",
@@ -135,9 +163,22 @@ export async function executeOfflineDelete(
     return;
   }
 
-  await apiFetch<void>(path, {
-    method: "DELETE",
-    headers: { "Idempotency-Key": clientMutationId },
-    clientMutationId,
-  });
+  // En ligne : retrait du cache seulement si le serveur accepte la suppression.
+  try {
+    await apiFetch<void>(path, {
+      method: "DELETE",
+      headers: { "Idempotency-Key": clientMutationId },
+      clientMutationId,
+    });
+  } catch (error) {
+    if (offlineActive && role && isNetworkFailure(error)) {
+      await deleteEntity(entityType, entityId);
+      await enqueueMutation({ role, method: "DELETE", path, clientMutationId });
+      return;
+    }
+    throw error;
+  }
+  if (offlineActive && role) {
+    await deleteEntity(entityType, entityId);
+  }
 }

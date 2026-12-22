@@ -2,28 +2,28 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "FleetMan — Gestion de flotte",
+    name: "FleetMan | Fleet management",
     short_name: "FleetMan",
     description:
-      "Solution de gestion de flotte pour les entreprises de transport — mode hors ligne disponible.",
+      "Fleet management solution for transport companies, with an offline mode.",
     start_url: "/dashboard",
     display: "standalone",
     background_color: "#f8f6f1",
     theme_color: "#1e3a5f",
     orientation: "any",
-    lang: "fr",
+    lang: "en",
     icons: [
       {
-        src: "/assets/logo-fleetMan.svg",
-        sizes: "any",
-        type: "image/svg+xml",
+        src: "/assets/logo-fleetman-192.png",
+        sizes: "192x192",
+        type: "image/png",
         purpose: "any",
       },
       {
-        src: "/assets/logo-fleetMan.svg",
+        src: "/assets/logo-fleetman.png",
         sizes: "512x512",
-        type: "image/svg+xml",
-        purpose: "maskable",
+        type: "image/png",
+        purpose: "any",
       },
     ],
   };

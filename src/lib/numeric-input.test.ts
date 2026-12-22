@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { setCurrentLang } from "@/lib/i18n-messages";
 import {
   assertFiniteNumber,
   filterDecimalInput,
@@ -12,6 +13,9 @@ import {
   validateIntegerInput,
 } from "./numeric-input";
 
+// Expected messages below are the French source strings; the app default is English.
+setCurrentLang("fr");
+
 describe("filterDecimalInput", () => {
   it("accepte chiffres et une virgule", () => {
     assert.equal(filterDecimalInput("85000"), "85000");
@@ -22,8 +26,13 @@ describe("filterDecimalInput", () => {
     assert.equal(filterDecimalInput("abc"), "");
     assert.equal(filterDecimalInput("12a34"), "1234");
     assert.equal(filterDecimalInput("12@#€34"), "1234");
-    assert.equal(filterDecimalInput("12.34"), "1234");
     assert.equal(filterDecimalInput("-150"), "150");
+  });
+
+  it("lit le point comme séparateur décimal", () => {
+    assert.equal(filterDecimalInput("12.34"), "12,34");
+    assert.equal(filterDecimalInput("12.3.4"), "12,34");
+    assert.equal(filterDecimalInput("12,3.4"), "12,34");
   });
 
   it("n'autorise qu'une seule virgule", () => {

@@ -1,4 +1,4 @@
-import type { CreateTripBody } from "@/lib/api/manager";
+import type { ArrivalBody, CreateTripBody } from "@/lib/api/manager";
 import type { ApiTrip } from "@/lib/api/types/manager";
 import {
   executeOfflineDelete,
@@ -12,6 +12,7 @@ import {
 } from "@/lib/offline/trip-lookup";
 import { isOfflineModeEnabled } from "@/lib/offline/api-client";
 import { readBrowserOnline } from "@/lib/offline/network/online";
+import { tr } from "@/lib/i18n-messages";
 
 function buildOptimisticTrip(
   clientEntityId: string,
@@ -25,6 +26,7 @@ function buildOptimisticTrip(
     status: "SCHEDULED",
     startDate: body.startDate,
     startTime: body.startTime,
+    scheduledReturnDatetime: body.scheduledReturnDatetime ?? null,
     endDate: null,
     endTime: null,
     distanceKm: null,
@@ -36,9 +38,17 @@ function buildOptimisticTrip(
     departureKmIndex: body.departureKmIndex ?? null,
     departureFuelIndex: body.departureFuelIndex ?? null,
     missionObject: body.missionObject ?? null,
-    missionCost: body.missionCost ?? null,
-    missionCostCurrency: body.missionCostCurrency ?? null,
+    destinationLocation: body.destinationLocation ?? null,
+    destinationLat: body.destinationLat ?? null,
+    destinationLng: body.destinationLng ?? null,
     details: body.details,
+    stops: (body.stops ?? []).map((stop, index) => ({
+      ...stop,
+      id: `${clientEntityId}-stop-${index}`,
+      tripId: clientEntityId,
+      sequence: index + 1,
+      status: "PENDING" as const,
+    })),
   };
 }
 
@@ -121,12 +131,42 @@ export async function fetchTripByCodeOfflineAware(code: string): Promise<ApiTrip
   if (offlineActive && !online) {
     const found = await findTripByCodeFromCache(code);
     if (!found) {
-      throw new Error("Aucun trajet trouvé avec ce code.");
+      throw new Error(tr("Aucun trajet trouvé avec ce code."));
     }
     return found;
   }
   const { fetchTripByCode } = await import("@/lib/api/manager");
   return fetchTripByCode(code);
+}
+
+/** Arrivée à destination : le chauffeur livre souvent hors réseau, l'envoi est alors différé. */
+export async function registerTripArrivalOfflineAware(
+  trip: ApiTrip,
+  body: ArrivalBody
+): Promise<ApiTrip> {
+  const applied: ApiTrip = {
+    ...trip,
+    status: "ARRIVED",
+    arrivedAt: body.arrivedAt ?? null,
+    arrivalLocation: body.arrivalLocation ?? trip.destinationLocation ?? null,
+    arrivalNotes: body.notes ?? null,
+    details: trip.details?.map((d) => {
+      const line = body.delivered?.find((x) => x.detailId === d.id);
+      return line ? { ...d, deliveredQuantity: line.deliveredQuantity } : d;
+    }),
+  };
+  return executeOfflineMutation({
+    method: "POST",
+    path: `/api/v1/trips/${trip.id}/arrive`,
+    body,
+    entityType: "trip",
+    clientEntityId: trip.id,
+    entityExtras: trip.fleetId ? { fleetId: trip.fleetId } : undefined,
+    beforeOffline: async () => {
+      await upsertEntity("trip", trip.id, applied, { fleetId: trip.fleetId ?? undefined });
+    },
+    optimistic: () => applied,
+  });
 }
 
 export async function registerTripReturnOfflineAware(
@@ -188,5 +228,54 @@ export async function registerTripReturnOfflineAware(
             durationMinutes: null,
             tripCode: body.tripCode,
           } satisfies ApiTrip),
+  });
+}
+
+export type StopAction = "arrive" | "complete" | "fail";
+
+/**
+ * Action du chauffeur sur un arrêt (arrivée, livraison, échec). Hors réseau, l'envoi est différé
+ * et le trajet en cache est mis à jour : un trajet dont tous les arrêts sont clos passe
+ * « livraisons terminées ».
+ */
+export async function stopActionOfflineAware(
+  trip: ApiTrip,
+  stopId: string,
+  action: StopAction,
+  body: Record<string, unknown>
+): Promise<unknown> {
+  const at = new Date();
+  const localNow = new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  const status = action === "arrive" ? "ARRIVED" : action === "complete" ? "COMPLETED" : "FAILED";
+  const stops = (trip.stops ?? []).map((s) =>
+    s.id !== stopId
+      ? s
+      : {
+          ...s,
+          status,
+          arrivedAt: s.arrivedAt ?? (body.arrivedAt as string | undefined) ?? localNow,
+          completedAt: action === "arrive" ? s.completedAt : localNow,
+          recipientName: (body.recipientName as string | undefined) ?? s.recipientName,
+          failureReason: action === "fail" ? (body.reason as string) : s.failureReason,
+        }
+  ) as NonNullable<ApiTrip["stops"]>;
+  const closed = stops.every((s) => ["COMPLETED", "FAILED", "SKIPPED"].includes(s.status));
+  const applied: ApiTrip = {
+    ...trip,
+    stops,
+    status: closed && trip.status === "DEPARTED" ? "ARRIVED" : trip.status,
+    arrivedAt: closed ? localNow : trip.arrivedAt,
+  };
+  return executeOfflineMutation({
+    method: "POST",
+    path: `/api/v1/trips/${trip.id}/stops/${stopId}/${action}`,
+    body,
+    entityType: "trip",
+    clientEntityId: trip.id,
+    entityExtras: trip.fleetId ? { fleetId: trip.fleetId } : undefined,
+    beforeOffline: async () => {
+      await upsertEntity("trip", trip.id, applied, { fleetId: trip.fleetId ?? undefined });
+    },
+    optimistic: () => applied,
   });
 }
